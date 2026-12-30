@@ -1,6 +1,10 @@
 # Labbench
 
-[Open Labbench](https://jntuh-labbench.vercel.app) · [Phone and desktop walkthrough](docs/walkthrough.md) · [Lecturer brief](output/pdf/JNTUH-CSE-pilot.pdf) · [Video](output/video/JNTUH-CSE-demo.mp4)
+https://github.com/user-attachments/assets/b0d1e0b1-3c0a-4df6-85b1-7456f547f28f
+
+**Campus demo · 1:14** — Skip to 0:35 for Labbench. Watch a student fix a failing solution, review faculty feedback at 0:52 and see a coordinator schedule practice at 1:00.
+
+[Open Labbench](https://jntuh-labbench.vercel.app) · [Phone and desktop walkthrough](docs/walkthrough.md) · [Lecturer brief](output/pdf/JNTUH-CSE-pilot.pdf) · [Download MP4](output/video/JNTUH-CSE-demo.mp4?raw=true)
 
 A programming lab for the JNTUH second-year CSE pilot. Students solve assignments and read feedback. Faculty publish coursework and review submitted or in-progress work. Coordinators can switch sections when posting and monitoring assignments.
 
