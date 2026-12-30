@@ -1,5 +1,7 @@
 # Labbench
 
+[Open Labbench](https://jntuh-labbench.vercel.app) · [Phone and desktop walkthrough](docs/walkthrough.md) · [Lecturer brief](output/pdf/JNTUH-CSE-pilot.pdf) · [Video](output/video/JNTUH-CSE-demo.mp4)
+
 A programming lab for the JNTUH second-year CSE pilot. Students solve assignments and read feedback. Faculty publish coursework and review submitted or in-progress work. Coordinators can switch sections when posting and monitoring assignments.
 
 ## Run the demonstration
@@ -40,4 +42,28 @@ The checks cover desktop and phone layouts, execution, locked submissions, gradi
 
 Vercel uses this directory as the project root and the Node API at `/api`. The cloud demo runs JavaScript in a disposable QuickJS worker and treats scores as unverified. Set no university credentials on Vercel.
 
-The university deployment uses the sibling [Node adapter](../serve.mjs), private MongoDB and an isolated Judge0 runner. After building, `npm start` uses the explicit mode and credentials in the process environment. Keep the parent directory layout when copying the project to server X. See [operations and enrollment](server/README.md) for configuration, JavaScript, C and Python runtimes, hidden tests, retention and deployment checks.
+The university deployment uses the [Node adapter](serve.mjs), private MongoDB and an isolated Judge0 runner. After building, `npm start` uses the explicit mode and credentials in the process environment. See the [server X installation guide](deploy/README.md). See [operations and enrollment](server/README.md) for configuration, JavaScript, C and Python runtimes, hidden tests, retention and deployment checks.
+
+## Local MongoDB
+
+For a local demonstration with sample data, run a dedicated MongoDB instance on loopback. From a fresh checkout run the following in one terminal.
+
+```sh
+mkdir -p tmp/db
+mongod --bind_ip 127.0.0.1 --port 27129 --dbpath "$PWD/tmp/db"
+```
+
+In a second terminal, copy `.env.example` to `.env.local` if you have no existing configuration, then run `npm run dev`. Omit the MongoDB settings to use browser storage. Keep credentials and university data off Vercel and GitHub.
+
+## Production build and local checks
+
+The following commands use disposable MongoDB test collections and run the built app in demo mode.
+
+```sh
+npm ci
+LAB_TEST_MONGO=mongodb://127.0.0.1:27129 npm test
+npm run build
+LAB_MODE=demo npm start
+```
+
+From a second terminal with Chrome installed, run `LAB_URL=http://127.0.0.1:8182 npm run e2e`. For a sample-only Vercel deployment, use this repository root. The [private deployment guide](deploy/README.md) covers server X.
