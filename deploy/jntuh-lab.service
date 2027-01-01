@@ -7,7 +7,7 @@ Type=simple
 User=jntuh-lab
 WorkingDirectory=/srv/jntuh-campus/lab
 EnvironmentFile=/etc/jntuh-campus/lab.env
-ExecStart=/usr/bin/node serve.mjs
+ExecStart=/usr/bin/node --max-old-space-size=320 serve.mjs
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=yes
@@ -15,6 +15,27 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 UMask=0077
+# Resource ceiling for this process. Student code never runs here.
+MemoryMax=640M
+TasksMax=64
+LimitNOFILE=8192
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
 
 [Install]
 WantedBy=multi-user.target

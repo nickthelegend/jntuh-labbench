@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import handler from '../api/index.js'
-import { connect, readCampus, saveCampus } from '../server/database.js'
+import { connect, readWork, saveCampus } from '../server/database.js'
 import { digest, provision } from '../server/security.js'
 import { mutate } from '../server/domain.js'
 import { seed } from '../server/demo.js'
@@ -72,17 +72,17 @@ test('campus API, live MongoDB, session isolation, Judge0 protocol and concurren
       outputs:problems[0].tests.map(q=>({actual:q.expected}))}
     assert.equal((await call('start',work,student.cookie)).status,403)
     const started = await call('start',work,student.cookie,true)
-    assert.equal(started.state.problems[0].description,problems[0].description)
-    const stale = await readCampus(db,users[0])
+    assert.equal(started.state.patch.problems[0].description,problems[0].description)
+    const stale = await readWork(db,users[0],work)
     const staleChange = mutate(stale.store,
       {me:users[0],mode:'campus',examReady:true,now:Date.now()},'save',work)
     const submit = await call('submit',work,student.cookie,true)
     assert.equal(submit.state.result.passed,3)
     assert.equal(submit.state.result.verified,true)
-    await assert.rejects(()=>saveCampus(db,users[0],staleChange,stale.versions), /changed/)
+    await assert.rejects(()=>saveCampus(db,users[0],staleChange,stale.prior), /changed/)
     assert.equal((await call('save',work,student.cookie,true)).status,409)
-    assert.equal((await call('state',{},student.cookie)).state.attempts[0].code,'')
-    assert.equal((await call('state',{},teacher.cookie)).state.attempts[0].code,work.code)
+    assert.equal((await call('state',{scope:{focus:work.assignmentId}},student.cookie)).state.attempts[0].code,'')
+    assert.equal((await call('state',{scope:{focus:work.assignmentId,detail:work.assignmentId+':student'}},teacher.cookie)).state.attempts[0].code,work.code)
     await call('logout',{},student.cookie)
     assert.equal((await call('state',{},student.cookie)).state.me,null)
   })

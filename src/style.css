@@ -538,3 +538,16 @@ dialog .toast { position: sticky; left: 0; transform: none; bottom: 0; margin: 1
   .cases .tabs button svg, .mobile-nav .dot, .phase::before { display: none; }
   .review-tabs button { font-size: 13px; }
 }
+
+.account-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 14px; }
+.issued { max-height: 50vh; overflow: auto; }
+.issued code { user-select: all; }
+@media (max-width: 800px) {
+  .account-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .account-row > small { display: none; }
+  .account-row > .record-main { grid-column: 1 / -1; }
+}
+.manage { flex-wrap: wrap; }
+.extra { display: flex; }
+.extra input { width: auto; }
+.extra small { display: block; }

@@ -37,3 +37,35 @@ node --env-file=/etc/jntuh-campus/lab.env server/enroll.js < /run/secrets/lab.js
 5. Test that a normal browser cannot start or submit a live exam and the managed browser can, including after an interruption. Test expiry, server-side hidden cases, approved accommodations, supervised exit and a manual fallback for network failure. Preserve the exact HTTPS host and API path through proxies. Rehearse with the actual devices before grading.
 
 Browser activity is visible to students and subject to human review. Tab and focus signals can be missing or caused by accessibility tools. Review the code, test history and student explanation. The software does not classify AI authorship or issue misconduct verdicts.
+
+## Sizing and layout
+
+Use two machines or virtual machines. Student code must never share a kernel with student records.
+
+| Machine | Runs | Starting point |
+| --- | --- | --- |
+| X | nginx, Labbench, MongoDB | 2 vCPU, 4 GB RAM, SSD |
+| Runner | Judge0 only | 4 vCPU, 4 to 8 GB RAM, no data worth stealing |
+
+These are starting points, not measurements of your hardware. Labbench is one Node process limited to 640 MB by the service file. Run only one instance, because some limits are kept in memory. In `mongod.conf` set `net.bindIp: 127.0.0.1`, `security.authorization: enabled` and `storage.wiredTiger.engineConfig.cacheSizeGB: 1`. The service refuses to start against a MongoDB address without credentials.
+
+Back up nightly with `mongodump`, encrypt the result, copy it to another machine, and rehearse a restore.
+
+## Runner hardening
+
+Judge0 needs a privileged container, so treat its machine as disposable.
+
+1. Use Judge0 1.13.1 or later. Earlier releases have published sandbox escapes: CVE-2024-28185, CVE-2024-28189 and CVE-2024-29021.
+2. Judge0 1.13.1 depends on cgroup v1. Recent Ubuntu releases use v2, so follow the Judge0 installation notes for the required boot setting.
+3. In `judge0.conf`, replace the Redis and PostgreSQL passwords and set `AUTHN_TOKEN` to the same value as `JUDGE0_TOKEN`. Turn off `ALLOW_ENABLE_NETWORK`, `ENABLE_CALLBACKS`, `ENABLE_COMPILER_OPTIONS`, `ENABLE_COMMAND_LINE_ARGUMENTS` and `ENABLE_ADDITIONAL_FILES`.
+4. Firewall the runner. Inbound: port 2358 from X only, and SSH from the administrator only. Outbound: block everything, including X, the campus network and the internet.
+5. Snapshot the clean machine and restore it each term and after anything suspicious.
+6. Before students arrive, submit a fork bomb, an endless loop, a 1 GB allocation, endless output and a network request yourself. Each must fail while another student's run still succeeds.
+
+## Before going live
+
+- Obtain written permission from the repository owner. It was published without a licence, so the right to reuse it is not granted by default.
+- Confirm `LAB_MODE=campus`. Demo mode has no passwords.
+- From a student PC, confirm that ports 8182, 27017 and 2358 are unreachable.
+- Use a new SEB configuration, and so a new Config Key, for each graded exam. The headers SEB sends are the same for every request, so a captured header can be replayed until the key changes. Supervision is still required.
+- Give every exam at least a few hidden tests, and a neutral title.

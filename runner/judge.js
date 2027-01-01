@@ -6,9 +6,35 @@ const base64 = value => Buffer.from(value).toString('base64')
 const decode = value => Buffer.from(value || '', 'base64').toString('utf8')
 const defaultIds = { javascript: 63, c: 50, python: 71 }
 
+// A class pressing Run together waits here instead of flooding the runner.
+let active = 0
+const waiting = []
+async function slot(env, work) {
+  const limit = Number(env.JUDGE_CONCURRENCY) || 6
+  if (active >= limit) {
+    check(waiting.length < 200, 'The runner is busy. Your draft is saved. Please retry shortly.', 503)
+    await new Promise((resolve, reject) => {
+      const entry = { resolve, timer:setTimeout(() => {
+        waiting.splice(waiting.indexOf(entry), 1)
+        reject(new InputError('The runner is busy. Your draft is saved. Please retry shortly.', 503))
+      }, 45000) }
+      waiting.push(entry)
+    })
+  } else active++
+  try { return await work() }
+  finally {
+    const next = waiting.shift()
+    if (next) { clearTimeout(next.timer); next.resolve() } // Hands this slot over.
+    else active--
+  }
+}
+
 // The API never interprets student source. A network-isolated Judge0 appliance
 // handles one fresh submission per test and returns untrusted text only.
-export async function judge({ problem, code }, env = process.env) {
+export async function judge(request, env = process.env) {
+  return slot(env, () => execute(request, env))
+}
+async function execute({ problem, code }, env) {
   check(env.JUDGE0_URL, 'The campus runner is not configured.', 503)
   const origin = new URL(env.JUDGE0_URL)
   check(privateHost(origin.hostname) && ['http:', 'https:'].includes(origin.protocol),
@@ -32,8 +58,10 @@ export async function judge({ problem, code }, env = process.env) {
       cpu_time_limit: 2, wall_time_limit: 5, memory_limit: 131072, max_file_size: 64, enable_network: false
     })
     if (typeof token !== 'string' || !/^[a-zA-Z0-9-]+$/.test(token)) throw new Error('Missing token')
+    let wait = 100
     while (!signal.aborted) {
-      await pause(500, undefined, {signal})
+      await pause(wait, undefined, {signal})
+      wait = Math.min(wait * 2, 800)
       const result = await api('/' + token)
       const status = result.status?.id
       if (!status || status === 13) throw new Error('Judge unavailable')

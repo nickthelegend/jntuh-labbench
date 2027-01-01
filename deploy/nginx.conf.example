@@ -1,17 +1,48 @@
-# Include within http {}. Replace the host, certificate paths and limits for server X.
-limit_req_zone $binary_remote_addr zone=labbench_web:10m rate=25r/s;
+# Include within http {}. Replace the host, certificate paths and allowed networks for server X.
+# The app applies its own limits per signed-in user. These per-address limits are a
+# flood guard, sized so that a whole class behind one NAT address still fits.
+limit_req_zone $binary_remote_addr zone=labbench_web:10m rate=100r/s;
+map $arg_action $labbench_login { default ""; login $binary_remote_addr; }
+limit_req_zone $labbench_login zone=labbench_login:10m rate=5r/s;
+limit_conn_zone $binary_remote_addr zone=labbench_conn:10m;
+
+server {
+    listen 80;
+    server_name lab.campus.example.invalid;
+    return 301 https://$host$request_uri;
+}
 server {
     listen 443 ssl;
     server_name lab.campus.example.invalid;
     ssl_certificate /etc/jntuh-campus/lab.crt;
     ssl_certificate_key /etc/jntuh-campus/lab.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:labbench:10m;
+    server_tokens off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # Campus addresses only. Narrow these to the real lab and staff networks.
+    allow 10.0.0.0/8;
+    allow 172.16.0.0/12;
+    allow 192.168.0.0/16;
+    deny all;
+
     client_max_body_size 512k;
-    access_log off;
+    client_body_timeout 15s;
+    limit_conn labbench_conn 300;
+    gzip on;
+    gzip_types application/json text/css text/javascript image/svg+xml application/wasm;
+
     location / {
-        limit_req zone=labbench_web burst=100 nodelay;
+        limit_req zone=labbench_web burst=300 nodelay;
+        limit_req zone=labbench_login burst=80 nodelay;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto https;
-        proxy_read_timeout 45s;
+        # Required. Login protection and the audit log use this address, and it
+        # must be overwritten here so that a client cannot supply its own.
+        proxy_set_header X-Real-IP $remote_addr;
+        # Runs may wait 45 s for the runner and then take up to 30 s.
+        proxy_read_timeout 90s;
         proxy_pass http://127.0.0.1:8182;
     }
 }

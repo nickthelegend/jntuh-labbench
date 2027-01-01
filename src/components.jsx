@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Check, ChevronDown, CodeXml, GraduationCap, LayoutList, LogOut, Monitor, ShieldCheck, X } from 'lucide-react'
+import { summarize } from '../server/client'
+import { ArrowRight, Check, ChevronDown, CodeXml, GraduationCap, KeyRound, LayoutList, LogOut, Monitor, ShieldCheck, Users, X } from 'lucide-react'
 
 export const languages = { javascript: 'JavaScript', python: 'Python', c: 'C' }
 export const kinds = { lab: 'Lab', practice: 'Practice', exam: 'Exam' }
@@ -10,7 +11,8 @@ export const initials = name => name.split(' ').slice(-2).map(s => s[0]).join(''
 export const find = (items, id) => items.find(item => item.id === id)
 export const submitted = attempt => attempt?.status === 'submitted'
 // Historical attempts do not always record whether the last save changed the code.
-export const needsRun = attempt => !!attempt?.runs.length && !submitted(attempt) && attempt.changedSinceRun !== false
+export const brief = attempt => attempt?.partial ? attempt.summary : attempt && summarize(attempt)
+export const needsRun = attempt => !!brief(attempt)?.runs && !submitted(attempt) && attempt.changedSinceRun !== false
 export const remaining = item => Math.ceil((Date.parse(item.dueAt) - Date.now()) / 1000)
 export const future = item => Date.parse(item.opensAt) > Date.now()
 export const status = (item, attempt) => submitted(attempt) ? 'Submitted' :
@@ -33,7 +35,7 @@ export function Dialog({ title, close, children, wide = false }) {
   </dialog>
 }
 
-export function Header({ state, navigate, page, changeRole, disabled }) {
+export function Header({ state, navigate, page, changeRole, disabled, changePassword }) {
   const [open, setOpen] = useState(false)
   const { me } = state
   const student = me.role === 'student'
@@ -50,7 +52,8 @@ export function Header({ state, navigate, page, changeRole, disabled }) {
     }
   }, [])
   const tabs = student ? [['workspace', CodeXml, 'Workspace'], ['assignments', LayoutList, 'Assignments']]
-    : [['monitor', Monitor, 'Monitor'], ['assignments', LayoutList, 'Assignments'], ['bank', GraduationCap, 'Problems']]
+    : [['monitor', Monitor, 'Monitor'], ['assignments', LayoutList, 'Assignments'], ['bank', GraduationCap, 'Problems'],
+      ...(state.mode === 'campus' ? [['accounts', Users, 'Accounts']] : [])]
   return <header>
     <div className="brand"><img src="/labbench.svg" alt="" width="32" height="32"/>Labbench</div>
     <nav>{tabs.map(([id, Icon, label]) =>
@@ -69,7 +72,9 @@ export function Header({ state, navigate, page, changeRole, disabled }) {
           {[['student', CodeXml], ['faculty', Monitor], ['coordinator', GraduationCap]].map(([role, Icon]) =>
             <button key={role} aria-current={role === me.role ? 'true' : undefined}
               onClick={() => { setOpen(false); if (me.role !== role) changeRole(role) }}><Icon/>{role}{role === me.role && <Check />}</button>)}
-        </> : <button onClick={() => changeRole(null)}><LogOut /> Sign out</button>}
+        </> : <>
+          <button onClick={() => { setOpen(false); changePassword() }}><KeyRound /> Change password</button>
+          <button onClick={() => { setOpen(false); changeRole(null) }}><LogOut /> Sign out</button></>}
       </div>}
     </div>
   </header>
@@ -93,7 +98,7 @@ export function Comments({ attempt, state, act }) {
         <div className="row"><strong>{find(state.users, authorId)?.name || 'Instructor'}</strong><time>{format(at)}</time></div>
         <p>{text}</p>
       </article>)}
-    {item?.kind === 'exam' && remaining(item) > 0 ? <span className="muted">Comments open after the exam closes.</span> : attempt ? <form onSubmit={reply}><textarea maxLength={1000} rows={3} value={text} onChange={e => setText(e.target.value)}
+    {item?.kind === 'exam' && remaining({ dueAt:item.lastDueAt || item.dueAt }) > 0 ? <span className="muted">Comments open after the exam closes.</span> : attempt ? <form onSubmit={reply}><textarea maxLength={1000} rows={3} value={text} onChange={e => setText(e.target.value)}
       aria-label="Comment" placeholder="Write a comment…" required/>
       <button className="primary" disabled={!text.trim() || sending}>Send <ArrowRight /></button></form> : <span>Start the assignment to comment.</span>}
   </div>

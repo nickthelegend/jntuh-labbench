@@ -1,7 +1,7 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { isIPv4 } from 'node:net'
-import { check, sections } from './domain.js'
+import { check, InputError, sections } from './domain.js'
 const derive = promisify(scrypt)
 
 export function privateHost(name) {
@@ -19,6 +19,19 @@ export function verifyCampus(env) {
     'Set the HTTPS origin of the campus lab.', 503)
 }
 
+// Startup checks for a real installation, on top of the per-request checks above.
+export function verifyDeployment(env) {
+  verifyCampus(env)
+  const mongo = new URL(env.MONGODB_URI)
+  check(mongo.username && mongo.password && !mongo.password.includes('REPLACE'), 'MongoDB must require a username and password.', 503)
+  check(!/demo/i.test(env.LAB_DB || ''), 'Do not use a demo database for campus records.', 503)
+  check(!env.JUDGE0_URL || env.JUDGE0_TOKEN?.length >= 24, 'Set a JUDGE0_TOKEN of at least 24 characters.', 503)
+  const missing = []
+  if (!env.JUDGE0_URL) missing.push('JUDGE0_URL is empty: Run and Submit are unavailable.')
+  if (!hex(env.SEB_CONFIG_KEY)) missing.push('SEB_CONFIG_KEY is not set: exams cannot be started.')
+  return missing
+}
+
 export const digest = value => createHash('sha256').update(value).digest('hex')
 export const token = () => randomBytes(32).toString('hex')
 const hex = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value)
@@ -33,10 +46,23 @@ export function examReady(req, env) {
     matches(url, key.trim(), req.headers['x-safeexambrowser-requesthash']))
 }
 
+// Each hash needs 32 MiB. Bound the line so a login flood cannot exhaust the server.
+let hashing = 0
 async function hash(password, salt) {
-  return derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 })
+  if (hashing >= 150) throw new InputError('Sign-in is busy. Please retry in a few seconds.', 503)
+  hashing++
+  try { return await derive(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }) }
+  finally { hashing-- }
 }
 export const publicUser = ({id, role, section, name}) => ({id, role, section, name})
+// Ambiguous characters are left out because students copy these from paper.
+const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
+export const temporaryPassword = () => Array.from({ length:4 }, () =>
+  Array.from({ length:4 }, () => alphabet[randomInt(alphabet.length)]).join('')).join('-')
+export async function credentials(password) {
+  const salt = token()
+  return { salt, credential:(await hash(password, salt)).toString('hex') }
+}
 export async function provision(user) {
   check(user && typeof user.id === 'string' && /^[a-zA-Z0-9_-]{1,60}$/.test(user.id), 'Invalid ID.')
   check(typeof user.name === 'string' && user.name.trim() && user.name.length <= 80, 'Invalid name.')
@@ -44,9 +70,7 @@ export async function provision(user) {
   check(sections.includes(user.section), 'Invalid section.')
   check(typeof user.password === 'string' && user.password.length >= 14 && user.password.length <= 256,
     'Use a unique passphrase of 14 to 256 characters.')
-  const salt = token()
-  const credential = (await hash(user.password, salt)).toString('hex')
-  return { ...publicUser(user), _id: user.id, salt, credential }
+  return { ...publicUser(user), _id: user.id, ...await credentials(user.password) }
 }
 
 export async function authenticate(account, password) {

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, BookMarked, CalendarClock, CalendarDays, ChevronRight, CircleCheck, FileUp,
   FilePlus2, Layers, Minus, Plus, Repeat2, Search, ShieldCheck, Users, X } from 'lucide-react'
-import { sections } from '../server/client'
+import { look, sections } from '../server/client'
 import { Dialog, IconButton, find, format, kinds, languages, status, submitted } from './components'
 
 const types = { lab: Layers, practice: Repeat2, exam: ShieldCheck }
-const dateInput = offset => new Date(Date.now() + (offset + 330) * 60000).toISOString().slice(0, 16)
-const instant = value => new Date(value + ':00+05:30').toISOString()
+export const dateInput = offset => new Date(Date.now() + (offset + 330) * 60000).toISOString().slice(0, 16)
+export const instant = value => new Date(value + ':00+05:30').toISOString()
 
 export function SearchBox({ value, onChange, placeholder = 'Search' }) {
   return <label className="search"><Search /><input type="search" aria-label={placeholder} value={value}
@@ -129,9 +129,9 @@ export function Assignments({ state, act, navigate, notify }) {
         return <button className="record assignment" key={item.id} onClick={() => navigate(student ? 'workspace' : 'monitor', item.id)}>
           <div className="record-main"><Icon className={item.kind}/><span><b>{item.title}</b><small>{question?.course} · {item.section}</small></span></div>
           <span className="kind">{kinds[item.kind]}</span>
-          <span className="date"><CalendarClock/>{progress === 'Upcoming' ? 'Opens ' + format(item.opensAt) : 'Due ' + format(item.dueAt)}</span>
-          <span className={progress === 'Submitted' ? 'success' : 'status'}>
-            {student ? progress : attempts.filter(submitted).length + ' submitted'}
+          <span className="date"><CalendarClock/>{progress === 'Upcoming' ? 'Opens ' + format(item.opensAt) : 'Due ' + format(item.dueAt)}{item.extended && ' · extra time'}</span>
+          <span className={progress === 'Submitted' ? 'success' : item.withdrawn ? 'warn' : 'status'}>
+            {item.withdrawn ? 'Withdrawn' : student ? progress : (state.counts ? state.counts[item.id]?.submitted || 0 : attempts.filter(submitted).length) + ' submitted'}
           </span>
           <ChevronRight/>
         </button>
@@ -267,6 +267,7 @@ export function Bank({ state, act, notify, navigate }) {
   const [course, setCourse] = useState('')
   const [dialog, setDialog] = useState('')
   const [selected, setSelected] = useState(null)
+  const opened = selected && (find(state.problems, selected.id) || selected)
   const props = { state, act, notify, close: () => setDialog('') }
   const items = state.problems.filter(p => (!course || p.course === course) &&
     p.title.toLowerCase().includes(search.trim().toLowerCase()))
@@ -283,10 +284,10 @@ export function Bank({ state, act, notify, navigate }) {
       <SearchBox value={search} onChange={setSearch} placeholder="Find problem"/>
     </div>
     <div className="records">
-      {items.map(p => <button key={p.id} className="record bank" onClick={() => { setSelected(p); setDialog('view') }}>
+      {items.map(p => <button key={p.id} className="record bank" onClick={() => { setSelected(p); setDialog('view'); if (look({ problem:p.id }) && p.partial) act('state') }}>
         <div className="record-main"><BookMarked/><span><b>{p.title}</b><small>{p.course}</small></span></div>
         <span className={'difficulty ' + p.difficulty}>{p.difficulty}</span>
-        <span className="language-label">{languages[p.language]}</span><span className="tests-label">{p.tests.length} test cases</span><ChevronRight/>
+        <span className="language-label">{languages[p.language]}</span><span className="tests-label">{p.testCount ?? p.tests.length} test cases</span><ChevronRight/>
       </button>)}
       {!items.length && <p className="blank">No problems found.</p>}
     </div>
@@ -295,8 +296,8 @@ export function Bank({ state, act, notify, navigate }) {
     {dialog === 'post' && <Post {...props} problem={selected} posted={posted}/>}
     {dialog === 'view' && <Dialog title={selected.title} wide close={props.close}>
       <small>{selected.course} · {languages[selected.language]}</small>
-      <p className="statement">{selected.description}</p><pre>{selected.starterCode}</pre>
-      {selected.tests.map((test, i) => <div key={i} className="run-log"><pre>{test.input || '""'}</pre><ArrowRight/><pre>{test.expected || '""'}</pre></div>)}
+      <p className="statement">{opened.partial ? 'Loading…' : opened.description}</p><pre>{opened.starterCode}</pre>
+      {opened.tests.map((test, i) => <div key={i} className="run-log"><pre>{test.input || '""'}</pre><ArrowRight/><pre>{test.expected || '""'}</pre></div>)}
       <div className="end"><button className="primary" onClick={() => setDialog('post')}>Assign problem <ArrowRight/></button></div>
     </Dialog>}
   </main>
