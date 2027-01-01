@@ -12,7 +12,7 @@ const json = async (file) => JSON.parse(await readFile(file, 'utf8'))
 const name = 'jntuh-labbench'
 const mode = process.env.LAB_MODE
 if (!['demo', 'campus'].includes(mode)) throw new Error('Explicitly select demo or campus mode.')
-if (mode === 'campus') (await load('server/security.js')).verifyCampus(process.env)
+if (mode === 'campus') for (const warning of (await load('server/security.js')).verifyDeployment(process.env)) console.warn('WARNING', warning)
 const { default: api } = await load('api/index.js')
 const {
   headers: [{ headers }]

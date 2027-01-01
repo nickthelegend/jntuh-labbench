@@ -3,6 +3,7 @@
 export const sections = ['CSE Regular', 'CSE AIML', 'CSE Cyber Security', 'CSE IDMP', 'CSE IDP', 'IBP', 'IDDMP']
 const events = ['paste', 'copy', 'cut', 'selection', 'blur', 'focus', 'hidden', 'visible',
   'fullscreen_exit', 'fullscreen_enter', 'shortcut', 'large_edit', 'warning']
+export const flagged = ['hidden', 'paste', 'shortcut', 'large_edit', 'warning', 'fullscreen_exit', 'blur', 'cut', 'copy']
 const day = 86400000
 const ist = 19800000
 const dayNumber = t => Math.floor((t + ist) / day)
@@ -52,10 +53,32 @@ export function grade(outputs, tests, at, verified) {
     ...(error ? { error: String(error).slice(0, 500) } : {}) }
 }
 
+// Lists carry this instead of source code, runs and events. Totals survive the
+// 500-event window, so flooding the log cannot hide an earlier paste.
+export function summarize(a) {
+  const last = a.runs.at(-1)
+  const signals = a.totals ? flagged.reduce((n, type) => n + (a.totals[type] || 0), 0)
+    : a.events.filter(e => flagged.includes(e.type)).length
+  return { runs:a.runs.length, comments:a.comments.length, signals, ...(last && { passed:last.passed, total:last.total }) }
+}
+
+// A student's own deadline. Extra time never shortens the class deadline.
+export function dueFor(assignment, studentId) {
+  const extra = assignment.extensions?.find(e => e.studentId === studentId)?.dueAt
+  return extra && Date.parse(extra) > Date.parse(assignment.dueAt) ? extra : assignment.dueAt
+}
+const lastDue = a => (a.extensions || []).reduce((last, e) => Date.parse(e.dueAt) > Date.parse(last) ? e.dueAt : last, a.dueAt)
+
+// Students never learn that someone else has extra time.
+function personal({ extensions, revision, series, withdrawn, ...a }, me) {
+  const dueAt = dueFor({ ...a, extensions }, me.id)
+  return { ...a, dueAt, ...(dueAt !== a.dueAt && { extended:true }) }
+}
+
 // A practice posting creates a fresh attempt each calendar day in Hyderabad.
 // Materialise only today, scheduled work and dates with activity.
-function dailyAssignments(store, now) {
-  const history = new Set(store.attempts.map(a => a.assignmentId))
+export function dailyAssignments(store, now) {
+  const history = new Set(store.history || store.attempts.map(a => a.assignmentId))
   const result = []
   for (const a of store.assignments) {
     if (a.kind !== 'practice') { result.push(a); continue }
@@ -67,7 +90,7 @@ function dailyAssignments(store, now) {
       const pool = a.problemIds || [a.problemId]
       const problemId = pool[(n - dayNumber(start)) % pool.length]
       const title = a.title || store.problems.find(p => p.id === problemId)?.title
-      result.push({ ...a, id, problemId, title, opensAt: iso(Math.max(start, n * day - ist)),
+      result.push({ ...a, id, problemId, title, series:{ title:a.title, opensAt:a.opensAt, dueAt:a.dueAt }, opensAt: iso(Math.max(start, n * day - ist)),
         dueAt: iso(Math.min(end, (n + 1) * day - ist)) })
     }
   }
@@ -91,27 +114,32 @@ export function view(store, ctx) {
   const student = me.role === 'student'
   const inSection = item => me.role === 'coordinator' || item.section === me.section
   state.users = store.users.filter(u => inSection(u) && (!student || u.role !== 'student' || u.id === me.id))
-  state.assignments = dailyAssignments(store, now).filter(inSection)
+  state.assignments = dailyAssignments(store, now).filter(a => inSection(a) && !(student && a.withdrawn))
+    .map(a => student ? personal(a, me) : a.extensions?.length ? { ...a, lastDueAt:lastDue(a) } : a)
   const ids = new Set(state.assignments.map(a => a.id))
   state.attempts = store.attempts.filter(a => ids.has(a.assignmentId) && (!student || a.studentId === me.id))
   const attempts = new Set(state.attempts.map(a => a.assignmentId))
   const locked = new Set()
+  const secret = new Set()
   const accessible = new Set()
   for (const a of state.assignments) {
     if (student && (now < Date.parse(a.opensAt) || (mode === 'campus' && a.kind === 'exam' &&
         (!examReady || !attempts.has(a.id) || now >= Date.parse(a.dueAt))))) {
       locked.add(a.problemId)
+      if (mode === 'campus' && a.kind === 'exam') secret.add(a.problemId)
     } else accessible.add(a.problemId)
   }
   for (const p of store.problems) {
     if (!student || accessible.has(p.id)) state.problems.push(p)
-    else if (locked.has(p.id)) state.problems.push({ ...p, locked: true, tests: [], description: '', starterCode: '' })
+    else if (locked.has(p.id)) state.problems.push({ ...p, locked: true, tests: [], description: '', starterCode: '',
+      ...(secret.has(p.id) ? { title:'Exam question', testCount:0 } : {}) })
   }
   if (student && mode === 'campus') {
     const exams = new Set(state.assignments.filter(a => a.kind === 'exam' && locked.has(a.problemId)).map(a => a.id))
     state.problems = state.problems.map(p => ({...p, tests:p.tests.map(maskCase)}))
     state.attempts = state.attempts.map(a => exams.has(a.assignmentId) ?
-      { ...a, code: '', runs: [] } : { ...a, runs:a.runs.map(maskResult) })
+      { ...a, code: '', runs: [], ...(a.summary && { summary:{ runs:0, comments:a.summary.comments, signals:0 } }) } :
+      { ...a, runs:a.runs.map(maskResult), ...(a.summary && { summary:{ ...a.summary, signals:0 } }) })
   }
   return state
 }
@@ -169,12 +197,57 @@ export function mutate(store, ctx, action, data, outputs) {
       end - start <= day * 366, 'Choose an opening time and a future deadline within one year.')
     check(mode !== 'campus' || !store.assignments.some(a => (a.problemIds || [a.problemId]).some(id => pool.includes(id)) && (kind === 'exam' || a.kind === 'exam')),
       'Exams require a newly imported problem. Keep exam questions separate from practice.', 409)
-    const a = { id: crypto.randomUUID(), title: !data.title && kind === 'practice' ? '' : str(data.title || p.title, 'assignment title', 120).trim(),
+    const a = { id: crypto.randomUUID(), title: !data.title && kind === 'practice' ? '' : str(data.title || (mode === 'campus' && kind === 'exam' ? 'Exam' : p.title), 'assignment title', 120).trim(),
       ...(kind === 'practice' ? { problemIds: pool } : {}),
       problemId, kind, section, opensAt: iso(start), dueAt: iso(end) }
     store.assignments.unshift(a)
     // Return the persisted ID, including when a practice series is projected as dated items.
     return { assignments: [a], result: { postedId: a.id } }
+  }
+  if (['edit', 'withdraw', 'extend'].includes(action)) {
+    check(staff, 'Staff only.', 403)
+    const id = typeof data.assignmentId === 'string' ? data.assignmentId.split('@')[0] : ''
+    const a = store.assignments.find(x => x.id === id && (me.role === 'coordinator' || x.section === me.section))
+    check(a, 'Unknown assignment.', 404)
+    const change = {}
+    if (action === 'withdraw') {
+      check(typeof data.withdrawn === 'boolean', 'Choose withdraw or restore.')
+      change.withdrawn = data.withdrawn
+    } else {
+      check(!a.withdrawn, 'Restore this assignment first.', 409)
+    }
+    if (action === 'edit') {
+      check(data.revision === (a.revision || 0), 'Someone else changed this assignment. Close this form and try again.', 409)
+      const oldStart = Date.parse(a.opensAt), oldEnd = Date.parse(a.dueAt)
+      const start = Date.parse(data.opensAt), end = Date.parse(data.dueAt)
+      check(Number.isFinite(start) && Number.isFinite(end) && start < end && end - start <= day * 366 && (end > now || end === oldEnd),
+        'Choose an opening time and a future deadline within one year.')
+      // Moving the start of a practice series would change which problem belongs to each past day.
+      const started = (store.history || store.attempts.map(t => t.assignmentId)).some(t => t.split('@')[0] === a.id)
+      check(start === oldStart || (!started && (a.kind !== 'practice' || now < oldStart)),
+        'The opening time cannot change once students can have started.', 409)
+      change.title = !data.title && a.kind === 'practice' ? '' : str(data.title, 'assignment title', 120).trim()
+      change.opensAt = iso(start)
+      change.dueAt = iso(end)
+      if (a.extensions) change.extensions = a.extensions.filter(e => Date.parse(e.dueAt) > end)
+    }
+    if (action === 'extend') {
+      check(a.kind !== 'practice', 'Extra time applies to labs and exams. Daily practice reopens every day.')
+      const ids = data.studentIds
+      check(Array.isArray(ids) && ids.length && ids.length <= 200 && ids.every(s =>
+        store.users.some(u => u.id === s && u.role === 'student' && u.section === a.section)), 'Choose students from this section.')
+      const others = (a.extensions || []).filter(e => !ids.includes(e.studentId))
+      if (data.dueAt === null) change.extensions = others
+      else {
+        const end = Date.parse(data.dueAt)
+        check(Number.isFinite(end) && end > now && end > Date.parse(a.dueAt) && end - Date.parse(a.opensAt) <= day * 366,
+          'Choose a future deadline later than the class deadline.')
+        change.extensions = [...others, ...[...new Set(ids)].map(studentId => ({ studentId, dueAt:iso(end) }))]
+      }
+    }
+    const next = { ...a, ...change, revision:(a.revision || 0) + 1 }
+    store.assignments[store.assignments.indexOf(a)] = next
+    return { edited:next, previous:a }
   }
   let next
   if (action === 'comment') {
@@ -183,8 +256,11 @@ export function mutate(store, ctx, action, data, outputs) {
     // to the underlying record after establishing access via the scoped view.
     const attempt = store.attempts.find(a => a.id === data.attemptId)
     const task = state.assignments.find(a => a.id === attempt.assignmentId)
-    check(task.kind !== 'exam' || now >= Date.parse(task.dueAt), 'Exam comments open after the deadline.', 403)
+    // Staff feedback waits for everyone with extra time, so it cannot reach them early.
+    check(task.kind !== 'exam' || now >= Date.parse(task.lastDueAt || task.dueAt), 'Exam comments open after the deadline.', 403)
     check(attempt.comments.length < 100, 'Thread is full.')
+    // Always leave room for faculty feedback.
+    check(staff || attempt.comments.filter(c => c.authorId === me.id).length < 50, 'You have reached the comment limit for this task.')
     const note = { authorId: me.id, text: str(data.text, 'comment', 2000).trim(), at }
     next = { ...attempt, comments: [...attempt.comments, note] }
   } else {
@@ -201,6 +277,8 @@ export function mutate(store, ctx, action, data, outputs) {
       const event = { at, type: data.type, detail: str(data.detail || '', 'activity detail', 160, true) }
       const initial = attempt.events[0]?.type === 'start' ? 1 : 0
       next.events = [...attempt.events.slice(0, initial), ...attempt.events.slice(initial).slice(-499), event]
+      const totals = attempt.totals || attempt.events.reduce((all, e) => ({ ...all, [e.type]:(all[e.type] || 0) + 1 }), {})
+      next.totals = { ...totals, [event.type]:(totals[event.type] || 0) + 1 }
     }
     if (['run', 'submit', 'save'].includes(action)) {
       next.code = str(data.code ?? attempt.code, 'code', 32000, action === 'save')

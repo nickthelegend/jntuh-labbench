@@ -29,6 +29,14 @@ Campus staff can add hidden test cases after the public examples. A problem requ
 
 Students receive only placeholders and pass/fail status for hidden cases. Input, expected output, program output and error details for hidden cases remain visible to staff. The judge compares trimmed strings exactly. Faculty should still check the algorithm and discuss suspicious activity with the student.
 
+### Change a posted assignment
+
+Open the assignment in **Monitor**. Faculty can change assignments in their section and coordinators in any section. Every change is stored in the `audit` collection.
+
+- **Edit** changes the title and deadline. The opening time can change only until the first student starts, or until a daily practice series opens. A later deadline reopens a closed assignment.
+- **Extra time** gives chosen students a later deadline for a lab or exam. Only they see it. It does not unlock submitted work. Exam comments stay closed until the last student's time ends.
+- **Withdraw** hides an assignment from students and stops further work, including a run in progress. Saved work is kept and **Restore** brings it back. A withdrawn exam keeps its question reserved, so restore it or import a fresh question.
+
 ## Private university deployment
 
 Use a dedicated lab database and credentials on the university network. Keep secrets out of Vite's public environment and source control. Mount a protected environment file or inject these variables into the Node process.
@@ -49,15 +57,27 @@ The API refuses campus mode on Vercel. For database and runner hosts, the applic
 
 ### Enrollment
 
-Use the campus process environment on the university server. Pipe JSON from a protected source, outside the repository. The insert-only command validates IDs, sections, roles and passphrases before writing. Use a unique passphrase of 14 to 256 characters per account. Distribute credentials privately through approved channels. Do not retain plaintext passwords.
+Use the campus process environment on the university server. Pipe JSON from a protected source, outside the repository. The insert-only command validates IDs, sections, roles and passphrases before writing. Leave `password` out to have a temporary one generated and printed once. Distribute credentials privately through approved channels. Do not retain plaintext passwords. Everyone must replace the supplied password at first sign-in, within seven days.
+
+Use the console for the first coordinator only. After that, staff use the **Accounts** page:
+
+| Role | Can add, reset, disable and enable |
+| --- | --- |
+| Faculty | Students in their own section |
+| Coordinator | Students and faculty in all sections |
+| Server console | Everyone, including coordinators |
+
+No web account can create, reset or disable a coordinator. Temporary passwords are shown once. To recover a coordinator, run `node server/enroll.js --reset ID` on the server.
 
 ```sh
 node server/enroll.js < /run/secrets/lab-roster.json
 ```
 
-Each array item has `id`, `name`, `section`, `role` and `password`. IDs allow letters, digits, hyphens and underscores, up to 60 characters. The roles are `student`, `faculty` and `coordinator`. Section values are `CSE Regular`, `CSE AIML`, `CSE Cyber Security`, `CSE IDMP`, `CSE IDP`, `IBP` and `IDDMP`. A student or lecturer belongs to one section. A coordinator has department-wide access. No default accounts are created on campus.
+Each array item has `id`, `name`, `section`, `role` and optionally `password`. IDs allow letters, digits, hyphens and underscores, up to 60 characters. They are stored in capitals and sign-in ignores case. The roles are `student`, `faculty` and `coordinator`. Section values are `CSE Regular`, `CSE AIML`, `CSE Cyber Security`, `CSE IDMP`, `CSE IDP`, `IBP` and `IDDMP`. A student or lecturer belongs to one section. A coordinator has department-wide access. No default accounts are created on campus.
 
-The server stores salted scrypt password hashes and hashed session tokens. Campus cookies require HTTPS and expire in eight hours. All API requests require the configured origin and JSON POST. Failed or successful login requests count toward a limit of eight per ID per five-minute window. The runner accepts at most 15 actions per user per minute. A university administrator can disable a user by setting `disabled` on their `users` record to true and deleting their `sessions` entries. Invalidate existing sessions when rotating credentials.
+The server stores salted scrypt password hashes and hashed session tokens. Campus cookies require HTTPS. A sign-in ends when the browser closes, after 45 minutes without input, or after eight hours. A student has one active sign-in: a second one ends the first. All API requests require the configured origin and JSON POST. Failed sign-ins are limited to ten per ID and address, and 100 per ID, in each five-minute window. This depends on nginx setting `X-Real-IP`. The runner accepts 15 actions per user per minute and one at a time. Resetting or disabling an account ends its sessions at once.
+
+Sign-ins, failures, password changes and account changes are stored in the `audit` collection with the actor, target, address and time, for 400 days. For example: `db.audit.find({target:'25011A0501'}).sort({at:-1})`. A staff member who resets a password could sign in as that person, so check this log if a student disputes a submission.
 
 ### Execution and examinations
 
@@ -71,7 +91,7 @@ A student sees exam details only after starting in the approved browser during t
 
 ### Operational limits and verification
 
-This pilot keeps the latest 25 runs, 500 recent browser events plus the opening event, and up to 100 comments per attempt. Assignment and attempt records persist in the campus database until a university administrator archives or removes them. Set an approved retention schedule, access policy and restore procedure before enrollment. Staff monitoring loads the current term's scoped activity. Measure response size and database load with a realistic cohort before expanding campus-wide.
+This pilot keeps the latest 25 runs, 500 recent browser events plus the opening event, and up to 100 comments per attempt. Assignment and attempt records persist in the campus database until a university administrator archives or removes them. Set an approved retention schedule, access policy and restore procedure before enrollment. Lists load summaries, and source code loads only for the record that is open. Measure response size and database load with a realistic cohort before expanding campus-wide.
 
 ```sh
 npm test
